@@ -12,6 +12,8 @@ android {
         applicationId = "com.tftass.app"
         minSdk = 26
         targetSdk = 35
+        // Find X9s and every current flagship are arm64; keeps the LiteRT natives small.
+        ndk { abiFilters += "arm64-v8a" }
         versionCode = 1
         versionName = "1.0"
     }
@@ -43,6 +45,10 @@ android {
 
 dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // localhost.run tunnel (same as Claude-Code-Bridge-ADB)
+    implementation("com.github.mwiede:jsch:2.28.8")
+    // on-device unit classifier
+    implementation("com.google.ai.edge.litert:litert:1.4.2")
 
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)
@@ -53,4 +59,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+
+    testImplementation("junit:junit:4.13.2")
+    // real org.json for JVM unit tests (Android's copy is stubbed there)
+    testImplementation("org.json:json:20240303")
 }

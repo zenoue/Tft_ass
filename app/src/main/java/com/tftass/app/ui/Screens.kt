@@ -349,6 +349,8 @@ fun SettingsScreen(vm: ChatViewModel, onBack: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Lưu") }
 
+            BridgeSection()
+
             Box(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(8.dp)).padding(10.dp)) {
                 Text(
                     "Overlay chỉ chụp màn hình khi huynh chạm bong bóng; app không điều khiển hay can thiệp vào game.",

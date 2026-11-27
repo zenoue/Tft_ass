@@ -39,6 +39,9 @@ import android.widget.ScrollView
 import android.widget.TextView
 import com.tftass.app.MainActivity
 import com.tftass.app.R
+import com.tftass.app.bridge.BridgeManager
+import com.tftass.app.bridge.FrameSource
+import com.tftass.app.vision.BoardLayout
 import com.tftass.app.data.AiException
 import com.tftass.app.data.ChatTurn
 import com.tftass.app.data.GeminiService
@@ -122,6 +125,7 @@ class OverlayService : Service() {
         }
         startCapture()
         showBubble()
+        BridgeManager.frameSource = FrameSource { captureForBridge() }
         isRunning = true
         return START_NOT_STICKY
     }
@@ -162,6 +166,15 @@ class OverlayService : Service() {
         return r
     }
 
+    /** Frame for the bridge / local model (called from background threads; the bubble is not hidden). */
+    private fun captureForBridge(): Bitmap? {
+        val resized = synchronized(sizeLock) { ensureCaptureSize() }
+        if (resized) Thread.sleep(600)
+        return grabFrame()
+    }
+
+    private val sizeLock = Any()
+
     /** Re-creates the capture surface when the screen rotated (the game is landscape). */
     private fun ensureCaptureSize(): Boolean {
         val (w, h) = screenSize()
@@ -193,7 +206,7 @@ class OverlayService : Service() {
         busy = true
         bubble?.visibility = View.INVISIBLE
         panel?.visibility = View.INVISIBLE
-        val delay = if (ensureCaptureSize()) 600L else 300L
+        val delay = if (synchronized(sizeLock) { ensureCaptureSize() }) 600L else 300L
         // Wait so the hidden bubble/panel are gone from the captured frame.
         main.postDelayed({
             val bitmap = grabFrame()
@@ -239,6 +252,84 @@ class OverlayService : Service() {
 
     private fun setStatus(s: String) {
         panelText?.text = s
+    }
+
+    /** Recognise board + bench with the on-device model (no network). */
+    private fun localScan() {
+        if (busy) return
+        busy = true
+        showPanel("Đang nhận diện bằng model trên máy…")
+        network.execute {
+            val text = try {
+                BridgeManager.scanNow()
+                BridgeManager.lastSummary ?: ""
+            } catch (e: BridgeManager.NotReady) {
+                when (e.code) {
+                    com.tftass.app.bridge.BridgeApi.EXIT_NO_CAPTURE -> "Chưa có hình màn hình."
+                    else -> if (BridgeManager.currentLayout == null) "Chưa hiệu chỉnh: bấm \"Hiệu chỉnh\" và chạm theo hướng dẫn."
+                    else "Chưa có model nhận diện. Xem hướng dẫn huấn luyện trong app (Cài đặt → Cầu nối Claude Code)."
+                }
+            } catch (e: Exception) {
+                "Lỗi: ${e.message}"
+            }
+            main.post { panelText?.text = text; busy = false }
+        }
+    }
+
+    // ---------------------------------------------------------------- calibration
+
+    private var calibration: View? = null
+
+    private fun startCalibration() {
+        if (calibration != null) return
+        bubble?.visibility = View.GONE
+        panel?.visibility = View.GONE
+        val root = android.widget.FrameLayout(this)
+        val hint = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(Color.argb(200, 14, 20, 32)) }
+        }
+        val view = CalibrationView(this, ::screenSize) { hint.text = it }
+        root.addView(view, android.widget.FrameLayout.LayoutParams(-1, -1))
+        root.addView(hint, android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(8) })
+        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        buttons.addView(smallButton("Huỷ") { endCalibration() })
+        buttons.addView(smallButton("Lùi") { view.undo() })
+        buttons.addView(smallButton("Lưu") {
+            val l = view.preview
+            if (l == null) {
+                hint.text = "Chưa đủ ${BoardLayout.CALIBRATION_POINTS} điểm. " + view.instruction()
+            } else {
+                BridgeManager.setLayout(l)
+                endCalibration()
+                showPanel("Đã lưu hiệu chỉnh. Bấm \"Bàn cờ\" để thử nhận diện.")
+            }
+        })
+        root.addView(buttons, android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(8) })
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, overlayType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        wm.addView(root, params)
+        calibration = root
+    }
+
+    private fun endCalibration() {
+        calibration?.let { runCatching { wm.removeView(it) } }
+        calibration = null
+        bubble?.visibility = View.VISIBLE
     }
 
     // ---------------------------------------------------------------- views
@@ -338,7 +429,9 @@ class OverlayService : Service() {
             setTextColor(GOLD)
             typeface = Typeface.DEFAULT_BOLD
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        header.addView(smallButton("Chụp lại") { analyse() })
+        header.addView(smallButton("Gemini") { analyse() })
+        header.addView(smallButton("Bàn cờ") { localScan() })
+        header.addView(smallButton("Hiệu chỉnh") { startCalibration() })
         header.addView(smallButton("Ẩn") { panel?.visibility = View.GONE })
         root.addView(header)
 
@@ -370,12 +463,12 @@ class OverlayService : Service() {
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
         setTextColor(NAVY)
         minHeight = 0; minimumHeight = 0; minWidth = 0; minimumWidth = 0
-        setPadding(dp(10), dp(4), dp(10), dp(4))
+        setPadding(dp(8), dp(4), dp(8), dp(4))
         background = GradientDrawable().apply { cornerRadius = dp(8).toFloat(); setColor(GOLD) }
         setOnClickListener { onClick() }
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT,
-        ).apply { marginStart = dp(6) }
+        ).apply { marginStart = dp(4) }
     }
 
     // ---------------------------------------------------------------- lifecycle
@@ -407,7 +500,8 @@ class OverlayService : Service() {
 
     override fun onDestroy() {
         isRunning = false
-        listOf(bubble, panel).forEach { v -> v?.let { runCatching { wm.removeView(it) } } }
+        BridgeManager.frameSource = null
+        listOf(bubble, panel, calibration).forEach { v -> v?.let { runCatching { wm.removeView(it) } } }
         bubble = null; panel = null
         virtualDisplay?.release()
         synchronized(frameLock) { latestImage?.close(); latestImage = null }
