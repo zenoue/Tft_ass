@@ -43,3 +43,17 @@ object ImageUtil {
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
     }.getOrNull()
 }
+
+/** Downscales a bitmap to the model-friendly size and returns base64 JPEG. */
+fun Bitmap.toModelJpegBase64(): String {
+    val longest = max(width, height)
+    val scaled = if (longest > 1568) {
+        val s = 1568f / longest
+        Bitmap.createScaledBitmap(this, (width * s).toInt(), (height * s).toInt(), true)
+    } else this
+    val bytes = ByteArrayOutputStream().use { os ->
+        scaled.compress(Bitmap.CompressFormat.JPEG, 85, os)
+        os.toByteArray()
+    }
+    return Base64.encodeToString(bytes, Base64.NO_WRAP)
+}

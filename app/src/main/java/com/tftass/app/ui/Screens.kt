@@ -20,6 +20,8 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.LayersClear
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -32,7 +34,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import com.tftass.app.data.AiModel
 import com.tftass.app.data.ChatTurn
 import com.tftass.app.data.ImageUtil
 
@@ -65,7 +66,12 @@ private val quickPrompts = listOf(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatScreen(vm: ChatViewModel, onOpenSettings: () -> Unit) {
+fun ChatScreen(
+    vm: ChatViewModel,
+    overlayRunning: Boolean,
+    onToggleOverlay: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
     var input by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -82,6 +88,11 @@ fun ChatScreen(vm: ChatViewModel, onOpenSettings: () -> Unit) {
             TopAppBar(
                 title = { Text("TFT Trợ Lý", color = Gold) },
                 actions = {
+                    TextButton(onClick = onToggleOverlay) {
+                        Icon(if (overlayRunning) Icons.Default.LayersClear else Icons.Default.Layers, null, tint = Gold)
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (overlayRunning) "Tắt overlay" else "Overlay", color = Gold)
+                    }
                     IconButton(onClick = vm::clearChat) { Icon(Icons.Default.DeleteSweep, "Xoá hội thoại") }
                     IconButton(onClick = onOpenSettings) { Icon(Icons.Default.Settings, "Cài đặt") }
                 },
@@ -103,7 +114,7 @@ fun ChatScreen(vm: ChatViewModel, onOpenSettings: () -> Unit) {
                     colors = CardDefaults.cardColors(containerColor = Panel),
                 ) {
                     Text(
-                        "Chưa có API key Claude. Chạm để vào Cài đặt và nhập key (lấy tại console.anthropic.com).",
+                        "Chưa có Gemini API key. Chạm để vào Cài đặt và nhập key (lấy miễn phí tại aistudio.google.com).",
                         Modifier.padding(12.dp),
                     )
                 }
@@ -206,7 +217,8 @@ private fun WelcomeCard() {
             Text(
                 "• Chụp màn hình trận đấu rồi bấm Chia sẻ → TFT Trợ Lý, hoặc bấm biểu tượng ảnh để chọn.\n" +
                     "• AI sẽ đọc vàng, máu, cấp, tướng, đồ và gợi ý nên làm gì ngay.\n" +
-                    "• Hỏi meta, ghép đồ, lõi nâng cấp, kinh tế… AI có thể tra cứu patch mới nhất trên mạng.",
+                    "• Hỏi meta, ghép đồ, lõi nâng cấp, kinh tế… AI có thể tra Google patch mới nhất.\n" +
+                    "• Bấm Overlay: bong bóng TFT nổi trên game, chạm để AI xem màn hình và gợi ý ngay. Giữ lâu bong bóng để tắt.",
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
@@ -277,23 +289,35 @@ fun SettingsScreen(vm: ChatViewModel, onBack: () -> Unit) {
             OutlinedTextField(
                 value = apiKey,
                 onValueChange = { apiKey = it },
-                label = { Text("Claude API key") },
-                placeholder = { Text("sk-ant-…") },
+                label = { Text("Gemini API key") },
+                placeholder = { Text("AIza…") },
                 singleLine = true,
                 visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
                 trailingIcon = { TextButton(onClick = { showKey = !showKey }) { Text(if (showKey) "Ẩn" else "Hiện") } },
                 modifier = Modifier.fillMaxWidth(),
             )
             Text(
-                "Lấy key tại console.anthropic.com → API Keys. Key chỉ lưu trên máy này. Mỗi câu hỏi sẽ tính phí theo tài khoản của huynh.",
+                "Lấy key tại aistudio.google.com → Get API key. Có hạn mức miễn phí; vượt mức sẽ tính phí theo tài khoản Google của huynh. Key chỉ lưu trên máy này.",
                 style = MaterialTheme.typography.bodySmall,
             )
 
             Text("Mô hình AI", style = MaterialTheme.typography.titleSmall, color = Gold)
-            AiModel.entries.forEach { m ->
+            OutlinedTextField(
+                value = model,
+                onValueChange = { model = it },
+                label = { Text("Mã model") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedButton(onClick = { vm.loadModels(apiKey) }) { Text("Tải danh sách model từ Google") }
+            vm.modelsMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            vm.models.forEach { m ->
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    RadioButton(selected = model == m, onClick = { model = m })
-                    Text(m.label)
+                    RadioButton(selected = model == m.id, onClick = { model = m.id })
+                    Column {
+                        Text(m.displayName.ifBlank { m.id })
+                        Text(m.id, style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
 
@@ -301,7 +325,7 @@ fun SettingsScreen(vm: ChatViewModel, onBack: () -> Unit) {
                 Column(Modifier.weight(1f)) {
                     Text("Tra cứu meta trên mạng")
                     Text(
-                        "Cho phép AI tìm patch/meta mới nhất (tốn thêm phí tìm kiếm).",
+                        "Cho phép Gemini dùng Google Search để lấy patch/meta mới nhất (có thể tính phí khi vượt hạn mức).",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -327,7 +351,7 @@ fun SettingsScreen(vm: ChatViewModel, onBack: () -> Unit) {
 
             Box(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(8.dp)).padding(10.dp)) {
                 Text(
-                    "Ứng dụng không chạy song song hay can thiệp vào game; chỉ phân tích ảnh chụp màn hình huynh gửi.",
+                    "Overlay chỉ chụp màn hình khi huynh chạm bong bóng; app không điều khiển hay can thiệp vào game.",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }

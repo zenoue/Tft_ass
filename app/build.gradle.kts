@@ -42,7 +42,7 @@ android {
 }
 
 dependencies {
-    implementation("com.anthropic:anthropic-java:3.14.0")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)

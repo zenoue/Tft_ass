@@ -2,26 +2,18 @@ package com.tftass.app.data
 
 import android.content.Context
 
-/** AI model choices shown in Settings. Opus is the default (most capable). */
-enum class AiModel(val id: String, val label: String) {
-    OPUS("claude-opus-5-5", "Claude Opus 5.5 (mạnh nhất)"),
-    SONNET("claude-sonnet-5-5", "Claude Sonnet 5.5 (nhanh, rẻ hơn)"),
-    HAIKU("claude-haiku-5-5", "Claude Haiku 5.5 (rất nhanh, rẻ nhất)");
-
-    companion object {
-        fun fromId(id: String?): AiModel = entries.firstOrNull { it.id == id } ?: OPUS
-    }
-}
+const val DEFAULT_MODEL = "gemini-3.8-flash"
 
 data class Settings(
     val apiKey: String = "",
-    val model: AiModel = AiModel.OPUS,
+    /** Gemini model code, e.g. "gemini-3.8-flash". Can be refreshed from the models list API. */
+    val model: String = DEFAULT_MODEL,
     val webSearch: Boolean = true,
     val rank: String = "",
 )
 
 /**
- * Simple SharedPreferences-backed settings. The API key stays on the device
+ * SharedPreferences-backed settings. The API key stays on the device
  * (app-private storage, backups disabled in the manifest).
  */
 class SettingsStore(context: Context) {
@@ -29,7 +21,8 @@ class SettingsStore(context: Context) {
 
     fun load(): Settings = Settings(
         apiKey = prefs.getString(KEY_API, "") ?: "",
-        model = AiModel.fromId(prefs.getString(KEY_MODEL, null)),
+        model = prefs.getString(KEY_MODEL, null)?.takeIf { it.startsWith("gemini") || it.startsWith("gemma") }
+            ?: DEFAULT_MODEL,
         webSearch = prefs.getBoolean(KEY_WEB, true),
         rank = prefs.getString(KEY_RANK, "") ?: "",
     )
@@ -37,15 +30,16 @@ class SettingsStore(context: Context) {
     fun save(s: Settings) {
         prefs.edit()
             .putString(KEY_API, s.apiKey.trim())
-            .putString(KEY_MODEL, s.model.id)
+            .putString(KEY_MODEL, s.model.trim().removePrefix("models/").ifBlank { DEFAULT_MODEL })
             .putBoolean(KEY_WEB, s.webSearch)
             .putString(KEY_RANK, s.rank.trim())
             .apply()
     }
 
     private companion object {
-        const val KEY_API = "api_key"
-        const val KEY_MODEL = "model"
+        // Key names differ from the first (Claude-based) build so stale values are not reused.
+        const val KEY_API = "gemini_api_key"
+        const val KEY_MODEL = "gemini_model"
         const val KEY_WEB = "web_search"
         const val KEY_RANK = "rank"
     }

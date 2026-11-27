@@ -9,8 +9,9 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.tftass.app.data.ChatTurn
-import com.tftass.app.data.ClaudeException
-import com.tftass.app.data.ClaudeService
+import com.tftass.app.data.AiException
+import com.tftass.app.data.GeminiService
+import com.tftass.app.data.ModelInfo
 import com.tftass.app.data.ImageUtil
 import com.tftass.app.data.ReplyListener
 import com.tftass.app.data.Settings
@@ -48,6 +49,28 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         settings = store.load()
     }
 
+    var models by mutableStateOf<List<ModelInfo>>(emptyList())
+        private set
+    var modelsMessage by mutableStateOf<String?>(null)
+        private set
+
+    /** Fetches available Gemini models using the key typed in Settings (not yet saved). */
+    fun loadModels(apiKey: String) {
+        modelsMessage = "Đang tải…"
+        viewModelScope.launch {
+            try {
+                models = withContext(Dispatchers.IO) {
+                    GeminiService(settings.copy(apiKey = apiKey.trim())).listModels()
+                }
+                modelsMessage = if (models.isEmpty()) "Không có model nào." else null
+            } catch (e: AiException) {
+                modelsMessage = e.message
+            } catch (e: Exception) {
+                modelsMessage = "Lỗi: ${e.message}"
+            }
+        }
+    }
+
     fun attachImage(uri: Uri) {
         viewModelScope.launch {
             val b64 = withContext(Dispatchers.IO) {
@@ -73,7 +96,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         if (isBusy) return
         if (text.isBlank() && pendingImage == null) return
         if (settings.apiKey.isBlank()) {
-            error = "Chưa có API key. Vào Cài đặt để nhập."
+            error = "Chưa có Gemini API key. Vào Cài đặt để nhập."
             return
         }
         turns.add(ChatTurn(fromUser = true, text = text.trim(), imageBase64 = pendingImage))
@@ -87,7 +110,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         job = viewModelScope.launch {
             try {
                 val reply = withContext(Dispatchers.IO) {
-                    ClaudeService(currentSettings).reply(history, object : ReplyListener {
+                    GeminiService(currentSettings).reply(history, overlay = false, object : ReplyListener {
                         override fun onText(delta: String) {
                             viewModelScope.launch(Dispatchers.Main) { streaming = (streaming ?: "") + delta }
                         }
@@ -97,7 +120,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     })
                 }
                 turns.add(ChatTurn(fromUser = false, text = reply.ifBlank { "(Không có nội dung trả lời)" }))
-            } catch (e: ClaudeException) {
+            } catch (e: AiException) {
                 error = e.message
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e

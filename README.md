@@ -1,28 +1,30 @@
 # TFT Trợ Lý (Android)
 
-Android app (Kotlin + Jetpack Compose) that uses Claude (Anthropic API) as a Teamfight Tactics coach.
+Android app (Kotlin + Jetpack Compose) that uses Google Gemini as a Teamfight Tactics coach.
 
 ## Features
-- Chat with an AI coach in Vietnamese: meta comps, item builds, augments, economy, positioning.
-- Screenshot analysis: share a game screenshot to the app (or pick one) and the AI reads gold, HP, level, board, items and suggests what to do next.
-- Optional web search so the AI checks the current patch/meta instead of relying on stale knowledge.
-- Model choice: Claude Opus 5.5 (default), Sonnet 5.5, Haiku 5.5.
+- **Overlay**: a floating "TFT" bubble over the game. Tap it → the app captures the screen (MediaProjection), sends it to Gemini and shows short advice in a translucent panel on top of the game. Drag to move, long-press to turn off, "Chụp lại" to re-analyse.
+- Chat in Vietnamese: meta comps, items, augments, economy, positioning.
+- Screenshot analysis in chat: share a screenshot to the app or pick one.
+- Google Search grounding so answers follow the current patch.
+- Model is configurable; "Tải danh sách model" lists models available for your key (default `gemini-3.8-flash`).
 
-The app does not hook into or overlay the game; it only analyses screenshots you send.
+The app never automates input or reads game memory; it only looks at the screen when you tap the bubble.
 
 ## Setup
-1. Get an API key at https://console.anthropic.com (usage is billed to your account).
+1. Get a Gemini API key at https://aistudio.google.com (free tier available).
 2. Install the APK, open **Cài đặt**, paste the key, save.
+3. Tap **Overlay**, allow "Display over other apps" and screen capture (choose *entire screen*), then open TFT.
 
 ## Build
 ```
 ./gradlew assembleDebug
 # -> app/build/outputs/apk/debug/app-debug.apk
 ```
-Requires JDK 17+ and Android SDK (platform 35). GitHub Actions (`.github/workflows/build-apk.yml`) builds the APK on every push and uploads it as an artifact.
+Requires JDK 17+ and Android SDK (platform 35). GitHub Actions builds the APK on every push.
 
 ## Structure
-- `data/ClaudeService.kt` – Claude API calls (anthropic-java SDK, streaming, web search, image input).
-- `data/SettingsStore.kt` – API key / model / options (SharedPreferences).
-- `data/ImageUtil.kt` – screenshot downscale + base64.
-- `ui/` – Compose screens, view model, tiny Markdown renderer.
+- `data/GeminiService.kt` – Gemini REST client (streamGenerateContent SSE, image input, Google Search tool, models list).
+- `data/Prompts.kt` – coach system prompt (chat / overlay variants).
+- `overlay/OverlayService.kt` – foreground service: bubble, result panel, screen capture.
+- `data/SettingsStore.kt`, `data/ImageUtil.kt`, `ui/` – settings, image helpers, Compose screens.
